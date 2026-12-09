@@ -1,0 +1,19 @@
+# CMake package configuration for the Eventium C++ SDK.
+#
+# Copyright 2026 Titan Virtual Corp.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Consumed as:   find_package(eventiumCpp REQUIRED)
+#                target_link_libraries(app PRIVATE eventium::cpp)
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# The C library is a PUBLIC dependency: our header includes its header, so a
+# consumer needs it on the include path even for a shared link.
+find_dependency(eventium)
+
+include("${CMAKE_CURRENT_LIST_DIR}/eventiumCppTargets.cmake")
+
+check_required_components(eventiumCpp)
