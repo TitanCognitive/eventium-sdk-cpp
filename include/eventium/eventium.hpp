@@ -407,7 +407,7 @@ private:
 
 namespace contract {
 
-/** The pinned contract's `info.version`, e.g. `"2026-08-11"`. */
+/** The pinned contract's `info.version`, e.g. `"2026-12-09.3"`. */
 EVENTIUM_CPP_API std::string_view version() noexcept;
 
 /** The pinned OpenAPI document, as JSON text. Borrowed. */

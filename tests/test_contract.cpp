@@ -110,8 +110,11 @@ eventium::Document contract_document() {
 EV_TEST(the_embedded_contract_parses_and_is_the_pinned_one) {
     const eventium::Document document = contract_document();
     EV_CHECK(document.valid());
-    EV_CHECK_STR(eventium::contract::version(), "2026-08-11");
-    EV_CHECK_EQ(document.root()["paths"].size(), static_cast<std::size_t>(34));
+    EV_CHECK_STR(eventium::contract::version(), "2026-12-09.3");
+    // 37 since 2026-12-02. cpp has no contract of its own: contract::json()
+    // calls eventium_contract_json(), so this reads C's generated embedding and
+    // inherits whatever staleness that has.
+    EV_CHECK_EQ(document.root()["paths"].size(), static_cast<std::size_t>(37));
     // The accessor and the document must agree. They are separate code
     // paths, and a build where they disagree is one that would report a
     // contract version it does not actually implement.

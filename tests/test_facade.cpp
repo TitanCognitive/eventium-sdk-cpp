@@ -217,7 +217,7 @@ EV_TEST(the_client_reports_configuration_without_a_request) {
     EV_CHECK_STR(client.base_url(), "https://api.eventium.ai");
     // Configured, NOT accepted. Only a request establishes the latter.
     EV_CHECK(client.is_authenticated());
-    EV_CHECK_STR(client.contract_version(), "2026-08-11");
+    EV_CHECK_STR(client.contract_version(), "2026-12-09.3");
 
     eventium::Config anonymous;
     anonymous.base_url("https://api.eventium.ai");

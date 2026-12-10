@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 Nothing yet.
 
+## [0.1.1] - 2026-12-10
+
+No source change to the C++ layer: it has no contract of its own, and
+`contract::json()` / `contract::version()` delegate to the linked C library's
+`eventium_contract_json()` / `eventium_contract_version()`. The published tag
+`v0.1.0` linked a C build carrying the superseded `2026-08-11` contract, so a
+C++ consumer received the stale document (and its engine-schema names) through
+the C dependency. This tag links the re-pinned C (`2026-12-09.3`), which
+resolves it without a byte change here.
+
+### Changed
+
+- Contract-version literals in the tests (`test_contract.cpp`,
+  `test_facade.cpp`) and the `contract::version` doc example updated from
+  `2026-08-11` to `2026-12-09.3` to match the re-pinned C library.
+
 ## [0.1.0] - 2026-11-12
 
 Initial release. **Not published to any package index** — no vcpkg port and
