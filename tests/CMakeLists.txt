@@ -15,8 +15,14 @@ if(NOT EXISTS "${EVENTIUM_CPP_MOCK}")
 endif()
 
 add_library(eventium_cpp_test_support STATIC "${EVENTIUM_CPP_MOCK}")
+# The mock derives the contract's required-parameter set from the embedded
+# document, so it needs the C SDK's internal.h (for ev_contract_json) and its
+# public header. Without these the mock enforces nothing -- which is the state
+# that let four releases ship two chat operations that could not succeed.
 target_include_directories(eventium_cpp_test_support PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../c/tests/support")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../c/tests/support"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../c/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../c/include")
 set_target_properties(eventium_cpp_test_support PROPERTIES LINKER_LANGUAGE C)
 if(WIN32)
     target_link_libraries(eventium_cpp_test_support PUBLIC ws2_32)

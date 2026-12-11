@@ -136,8 +136,21 @@ refuse the same two and no more.
 `/api/chat/stream` is NDJSON, and it carries failures *inside* a 200: the
 status is sent before the first token exists.
 
+A turn happens inside a **thread**, so `thread_id` is required — it was
+optional through 0.1.2, and the one-argument form earlier copies of this
+README showed built a request the gateway refuses with
+`422 VALIDATION_FAILED`.
+
+Read the id with `Chat::thread_id` rather than indexing the result. The 201 is
+an envelope — `{"schema_version":"1.0","thread":{…,"id":"<uuid>"}}` — and the
+published contract declares no schema for it, so `(*created)["id"]` looks
+correct and silently yields nothing.
+
 ```cpp
-auto opened = client.chat().stream("hello");
+auto created = client.chat().create_thread();
+const std::string thread = eventium::Chat::thread_id(created.value());
+
+auto opened = client.chat().stream("hello", thread);
 auto stream = std::move(opened).value();
 
 for (;;) {
@@ -152,6 +165,23 @@ if (!stream.completed()) {
     std::cerr << "resume from " << stream.last_event_id() << "\n";
 }
 ```
+
+To **resume** rather than re-run, pass `last_event_id` **and the same
+`client_request_id` the interrupted turn used**:
+
+```cpp
+eventium::Chat::StreamOptions resume;
+resume.client_request_id = turn_id;        // the SAME one, not a fresh one
+resume.last_event_id = stream.last_event_id();
+auto reopened = client.chat().stream("hello", thread, resume);
+```
+
+That id is the turn's durable execution identity. Reconnecting with a value
+the server does not recognise makes it **dispatch a second execution** instead
+of re-attaching to the first — a silent duplicate run, not a visible error. So
+mint it once per logical turn and keep it: `StreamOptions::client_request_id`
+left empty mints a fresh one, which is right for a new turn and wrong for a
+reconnect.
 
 A range-based `for` works too, and **throws** on failure — inside a `for`
 statement there is nowhere to return a `Result` to, and ending the loop
@@ -224,7 +254,7 @@ export breaks their build rather than someone else's install.
 
 **Not published to any package index.** No vcpkg port and no Conan recipe
 yet. This builds, installs and passes its suite, but it has not been
-released, and no Eventium surface claims it is available. `0.1.0` is
+released, and no Eventium surface claims it is available. `0.1.3` is
 pre-release.
 
 ## License

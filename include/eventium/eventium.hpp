@@ -883,17 +883,87 @@ public:
     Result<Document> create_thread(std::optional<std::string_view> mode = std::nullopt,
                                    std::optional<std::string_view> client_thread_id = std::nullopt,
                                    std::optional<std::string_view> title = std::nullopt,
-                                   std::optional<std::string_view> workspace_id = std::nullopt) const;
+                                   std::optional<std::string_view> workspace_id = std::nullopt,
+                                   std::optional<std::string_view> project_id = std::nullopt,
+                                   std::optional<std::string_view> channel_id = std::nullopt,
+                                   std::optional<std::string_view> idempotency_key = std::nullopt) const;
+
+    /**
+     * The thread id out of a create_thread result.
+     *
+     * The gateway answers with an ENVELOPE -- {"schema_version": "1.0",
+     * "thread": {..., "id": "<uuid>"}} -- and the published contract declares
+     * no schema for that 201, so reading `document["id"]` looks entirely
+     * reasonable and yields nothing. Two official SDKs shipped exactly that
+     * and handed back a null id from every successful create, with nothing
+     * throwing. Use this instead of indexing the result.
+     *
+     * Returns an empty string when there is no id, which is how a caller
+     * distinguishes "no thread" from a UUID without an exception.
+     */
+    static std::string thread_id(const Document &document);
+
+    /**
+     * Everything beyond message and thread_id for a streamed turn.
+     *
+     * A struct rather than eight more defaulted parameters: the C entry point
+     * takes eleven arguments in a fixed order, which is exactly the shape that
+     * produces a call nobody can read and a transposition nobody notices.
+     */
+    /*
+     * No default member initializers here, deliberately. A nested class's
+     * NSDMI may not be REQUIRED before the end of the enclosing class, and
+     * `= StreamOptions()` on the stream() declaration below requires exactly
+     * that -- GCC rejects it for all eight members. std::optional
+     * default-constructs empty, so the initializers bought nothing anyway.
+     */
+    struct StreamOptions {
+        /**
+         * "auto" (the default), "write" or "rule".
+         *
+         * A DIFFERENT closed set from create_thread's "single"/"multi".
+         * Adjacent operations, different enumerations: sending a thread mode
+         * here is a 422 from the gateway, and it is refused locally instead.
+         * Optional server-side, so leaving this empty sends "auto".
+         */
+        std::optional<std::string_view> mode;
+        /**
+         * The turn's DURABLE EXECUTION IDENTITY, minted when empty.
+         *
+         * RE-SEND THE SAME VALUE TO RESUME. The gateway uses it to tell a
+         * reconnect from a new turn, so reconnecting with an unknown value
+         * makes the server dispatch a SECOND execution rather than
+         * re-attaching to the first -- a silent duplicate run, not a visible
+         * error.
+         */
+        std::optional<std::string_view> client_request_id;
+        /** message.id. Required by the server, absent from the published
+         *  schema's top level, minted when empty. */
+        std::optional<std::string_view> message_id;
+        std::optional<std::string_view> workspace_id;
+        std::optional<std::string_view> context_json;
+        std::optional<std::string_view> rule_json;
+        std::optional<std::string_view> last_event_id;
+        /** Sent either way -- one is minted, because the gateway requires the
+         *  header -- but only a CALLER's key makes a retry automatic. */
+        std::optional<std::string_view> idempotency_key;
+    };
 
     /**
      * Open a streamed turn. The HTTP status is checked before this returns,
      * so an authentication failure is an error here rather than an empty
      * stream.
+     *
+     * `thread_id` is REQUIRED as of 0.1.3. It was optional, and a turn happens
+     * inside a thread -- so the one-argument call this SDK's own README showed
+     * built a request the gateway refuses with 422. Create a thread first and
+     * read its id with Chat::thread_id.
      */
-    Result<ChatStream> stream(std::string_view message,
-                              std::optional<std::string_view> thread_id = std::nullopt,
-                              std::optional<std::string_view> workspace_id = std::nullopt,
-                              std::optional<std::string_view> last_event_id = std::nullopt) const;
+    /* The default argument names StreamOptions explicitly rather than using
+     * `= {}`: inside the enclosing class definition GCC refuses to form the
+     * aggregate from a bare brace-init-list. */
+    Result<ChatStream> stream(std::string_view message, std::string_view thread_id,
+                              const StreamOptions &options = StreamOptions()) const;
 };
 
 class EVENTIUM_CPP_API Mcp : public Namespace {
@@ -950,10 +1020,23 @@ public:
 class EVENTIUM_CPP_API Workspaces : public Namespace {
 public:
     using Namespace::Namespace;
+
+    /*
+     * Both are POST. Measured against production 2026-12-11: PUT answers 405
+     * method not allowed, POST routes. Three of the eleven official SDKs sent
+     * PUT; this one facades the C SDK, which sends POST.
+     */
     Result<Document> select_agent(std::string_view workspace_id,
-                                  std::string_view selection_json) const;
+                                  std::string_view selection_json,
+                                  std::optional<std::string_view> idempotency_key =
+                                      std::nullopt) const;
+
+    /** Selects which Atlas memory the workspace reads and writes. It changes
+     *  which memory authority answers, and never bypasses Atlas. */
     Result<Document> select_memory(std::string_view workspace_id,
-                                   std::string_view selection_json) const;
+                                   std::string_view selection_json,
+                                   std::optional<std::string_view> idempotency_key =
+                                       std::nullopt) const;
 };
 
 }  // namespace eventium

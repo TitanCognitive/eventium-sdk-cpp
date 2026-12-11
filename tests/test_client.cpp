@@ -151,22 +151,52 @@ EV_TEST(a_stated_retryable_unlocks_a_write) {
     EV_CHECK_EQ(ev_mock_request_count(mock.get()), static_cast<std::size_t>(2));
 }
 
-EV_TEST(a_thread_create_mints_a_client_thread_id_not_a_header) {
+// INVERTED 2026-12-11. This test was named
+// `a_thread_create_mints_a_client_thread_id_not_a_header` and ASSERTED that no
+// Idempotency-Key was sent. It passed for four releases, and it passed because
+// the SDK had the defect: production answers
+//
+//     422 VALIDATION_FAILED, details.field = "Idempotency-Key"
+//
+// for exactly that request. So the test would have FAILED the fix and PASSED
+// the bug -- it had turned a wrong behaviour into a contract, and the next
+// person to send the header would have had to delete a green test to do it.
+//
+// Its reasoning is worth keeping because it was coherent and still wrong. It
+// said the idempotency here is the gateway's, since client_thread_id is stored
+// as the thread's source_id and a repeat returns the existing thread. That is
+// true, and it is a statement about the BODY. The header is a separate
+// requirement the gateway enforces independently, and no property of the body
+// satisfies it.
+//
+// It also recorded that an earlier version expected a header, was changed
+// because "it was written from the Rust SDK rather than from the C library
+// this wraps -- and the Rust SDK turned out to be the one that was wrong."
+// The Rust SDK was RIGHT. The test was reconciled against the implementation
+// instead of against the service, which is how agreement between eleven SDKs
+// became evidence for a thing none of them had measured.
+EV_TEST(a_thread_create_sends_both_the_header_and_a_client_thread_id) {
     const MockPtr mock = start_mock();
-    ev_mock_push(mock.get(), 200, "application/json", R"({"id":"t1"})", nullptr);
+    // The REAL 201 envelope with a real UUID. The fixture here was
+    // {"id":"t1"} -- a shape no gateway response has -- and a fixture written
+    // to match the code is the thing that certifies the code.
+    ev_mock_push(mock.get(), 201, "application/json",
+                 R"({"schema_version":"1.0","thread":{"id":"8f14e45f-ceea-467a-9c9b-1e0a4d4b0b7c"}})",
+                 nullptr);
 
     const eventium::Client client = client_for(mock, 0);
-    EV_CHECK(client.chat().create_thread().has_value());
+    const eventium::Result<eventium::Document> created = client.chat().create_thread();
+    EV_CHECK(created.has_value());
 
-    // No Idempotency-Key. The idempotency is the gateway's: it stores
-    // client_thread_id as the thread's source_id and returns the existing
-    // thread for a repeat. This test originally expected a header, because
-    // it was written from the Rust SDK rather than from the C library this
-    // wraps -- and the Rust SDK turned out to be the one that was wrong.
-    EV_CHECK_MSG(header_of(mock, "Idempotency-Key").empty(),
-                 "the C library sends no Idempotency-Key here, and this facade "
-                 "must not invent one");
+    EV_CHECK_MSG(!header_of(mock, "Idempotency-Key").empty(),
+                 "no Idempotency-Key on POST /api/chat/threads; the gateway "
+                 "answers 422 VALIDATION_FAILED for exactly this");
+    // The body requirement did not go away; both are needed.
     EV_CHECK_CONTAINS(ev_mock_last(mock.get())->body, "client_thread_id");
+
+    // And the id is read out of the envelope rather than off the top level.
+    EV_CHECK_STR(eventium::Chat::thread_id(created.value()),
+                 "8f14e45f-ceea-467a-9c9b-1e0a4d4b0b7c");
 }
 
 EV_TEST(a_cross_origin_redirect_is_refused) {
@@ -197,6 +227,18 @@ std::string ndjson(std::initializer_list<const char *> lines) {
 
 }  // namespace
 
+/*
+ * A thread for the stream tests, which every one of them lacked.
+ *
+ * Through 0.1.2 Chat::stream took an OPTIONAL thread_id and these tests
+ * passed none -- so each built {"message": "hi"} with no thread, which the
+ * gateway answers 422 for twice over (no Idempotency-Key, and message is
+ * not an object). The mock accepted it, so five green tests certified a
+ * call that cannot succeed against the service. thread_id is required now
+ * and these pass one.
+ */
+static constexpr const char *THREAD = "8f14e45f-ceea-467a-9c9b-1e0a4d4b0b7c";
+
 EV_TEST(a_complete_turn_streams_and_reports_completed) {
     const MockPtr mock = start_mock();
     const std::string body = ndjson({
@@ -207,7 +249,7 @@ EV_TEST(a_complete_turn_streams_and_reports_completed) {
     ev_mock_push(mock.get(), 200, "application/x-ndjson", body.c_str(), nullptr);
 
     const eventium::Client client = client_for(mock, 0);
-    eventium::Result<eventium::ChatStream> opened = client.chat().stream("hi");
+    eventium::Result<eventium::ChatStream> opened = client.chat().stream("hi", THREAD);
     EV_CHECK(opened.has_value());
 
     eventium::ChatStream stream = std::move(opened).value();
@@ -228,7 +270,7 @@ EV_TEST(a_turn_that_stops_early_is_an_error_not_an_end) {
     ev_mock_push(mock.get(), 200, "application/x-ndjson", body.c_str(), nullptr);
 
     const eventium::Client client = client_for(mock, 0);
-    eventium::ChatStream stream = std::move(client.chat().stream("hi")).value();
+    eventium::ChatStream stream = std::move(client.chat().stream("hi", THREAD)).value();
     eventium::Result<std::string> text = stream.collect_text();
 
     EV_CHECK(!text.has_value());
@@ -247,7 +289,7 @@ EV_TEST(an_error_event_inside_a_200_is_an_error) {
     ev_mock_push(mock.get(), 200, "application/x-ndjson", body.c_str(), nullptr);
 
     const eventium::Client client = client_for(mock, 0);
-    eventium::ChatStream stream = std::move(client.chat().stream("hi")).value();
+    eventium::ChatStream stream = std::move(client.chat().stream("hi", THREAD)).value();
 
     int seen = 0;
     bool failed = false;
@@ -277,7 +319,7 @@ EV_TEST(the_range_for_iterator_throws_rather_than_ending_quietly) {
     ev_mock_push(mock.get(), 200, "application/x-ndjson", body.c_str(), nullptr);
 
     const eventium::Client client = client_for(mock, 0);
-    eventium::ChatStream stream = std::move(client.chat().stream("hi")).value();
+    eventium::ChatStream stream = std::move(client.chat().stream("hi", THREAD)).value();
 
     std::string collected;
     bool threw = false;
@@ -300,7 +342,9 @@ EV_TEST(a_resume_sends_the_last_event_id) {
 
     const eventium::Client client = client_for(mock, 0);
     eventium::ChatStream stream =
-        std::move(client.chat().stream("hi", std::nullopt, std::nullopt, "e7")).value();
+        std::move(client.chat().stream("hi", THREAD, {std::nullopt, std::nullopt, std::nullopt,
+                                            std::nullopt, std::nullopt, std::nullopt,
+                                            "e7", std::nullopt})).value();
     (void)stream.collect_text();
 
     EV_CHECK_STR(header_of(mock, "Last-Event-ID"), "e7");

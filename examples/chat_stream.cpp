@@ -33,9 +33,32 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    // thread_id, workspace_id and last_event_id are all optional. Passing a
-    // last_event_id RESUMES an interrupted turn instead of re-running it.
-    eventium::Result<eventium::ChatStream> started = client.chat().stream(message);
+    // A TURN HAPPENS INSIDE A THREAD, so create one first and stream against
+    // its id. Earlier copies of this example called stream(message) with no
+    // thread, and thread_id was optional -- so the request it built could not
+    // succeed: the gateway answers 422 and names the missing field.
+    eventium::Result<eventium::Document> created = client.chat().create_thread();
+    if (!created) {
+        std::cerr << "POST /api/chat/threads: " << created.error().to_string() << "\n";
+        return 1;
+    }
+    // Chat::thread_id rather than (*created)["id"]. The 201 is an ENVELOPE --
+    // {"schema_version": "1.0", "thread": {..., "id": "<uuid>"}} -- and the
+    // published contract declares no schema for it, so indexing the top level
+    // looks right and silently yields nothing. Two official SDKs shipped that.
+    const std::string thread = eventium::Chat::thread_id(created.value());
+    if (thread.empty()) {
+        std::cerr << "the thread was created but carried no id\n";
+        return 1;
+    }
+
+    // Everything past thread_id is optional. Note what resuming needs: BOTH
+    // last_event_id AND the SAME client_request_id the interrupted turn used.
+    // That id is the turn's execution identity, so reconnecting with a fresh
+    // one makes the server dispatch a SECOND execution rather than re-attach
+    // to the first -- a silent duplicate run, not a visible error.
+    eventium::Result<eventium::ChatStream> started =
+        client.chat().stream(message, thread);
     if (!started) {
         std::cerr << "POST /api/chat/stream: " << started.error().to_string() << "\n";
         return 1;
@@ -63,7 +86,8 @@ int main(int argc, char **argv) {
     // the terminal event ends the loop cleanly with a partial answer.
     if (!stream.completed()) {
         std::cerr << "warning: the stream ended without its terminal event; the "
-                     "answer above is incomplete. Resume from last_event_id="
+                     "answer above is incomplete. To resume, re-send the SAME "
+                     "client_request_id together with last_event_id="
                   << stream.last_event_id() << "\n";
         return 1;
     }

@@ -577,30 +577,57 @@ Result<Document> Chat::list_threads() const {
 Result<Document> Chat::create_thread(std::optional<std::string_view> mode,
                                      std::optional<std::string_view> client_thread_id,
                                      std::optional<std::string_view> title,
-                                     std::optional<std::string_view> workspace_id) const {
+                                     std::optional<std::string_view> workspace_id,
+                                     std::optional<std::string_view> project_id,
+                                     std::optional<std::string_view> channel_id,
+                                     std::optional<std::string_view> idempotency_key) const {
     const CStr mode_c(mode);
     const CStr thread_c(client_thread_id);
     const CStr title_c(title);
     const CStr workspace_c(workspace_id);
-    return EVENTIUM_CALL(eventium_chat_thread_create(
+    /* project_id and channel_id were hardcoded nullptr here, so a C++ caller
+     * could not set either -- and chat.stream is refused 409
+     * CANONICAL_PROJECT_REQUIRED unless the thread carries one of them. The
+     * surface was missing the only fields that make a thread streamable. */
+    const CStr project_c(project_id);
+    const CStr channel_c(channel_id);
+    const CStr key_c(idempotency_key);
+    return EVENTIUM_CALL(eventium_chat_thread_create_ex(
         client_->raw(), mode_c.get(), thread_c.get(), title_c.get(), workspace_c.get(),
-        nullptr, nullptr, out, error));
+        project_c.get(), channel_c.get(), key_c.get(), out, error));
 }
 
-Result<ChatStream> Chat::stream(std::string_view message,
-                                std::optional<std::string_view> thread_id,
-                                std::optional<std::string_view> workspace_id,
-                                std::optional<std::string_view> last_event_id) const {
+std::string Chat::thread_id(const Document &document) {
+    const char *id = eventium_chat_thread_id(document.root().raw());
+    return id ? std::string(id) : std::string();
+}
+
+Result<ChatStream> Chat::stream(std::string_view message, std::string_view thread_id,
+                                const StreamOptions &options) const {
     const CStr message_c(message);
     const CStr thread_c(thread_id);
-    const CStr workspace_c(workspace_id);
-    const CStr resume_c(last_event_id);
+    const CStr mode_c(options.mode);
+    const CStr request_c(options.client_request_id);
+    const CStr message_id_c(options.message_id);
+    const CStr workspace_c(options.workspace_id);
+    const CStr context_c(options.context_json);
+    const CStr rule_c(options.rule_json);
+    const CStr resume_c(options.last_event_id);
+    const CStr key_c(options.idempotency_key);
 
     eventium_stream_t *stream = nullptr;
     eventium_error_t *error = nullptr;
-    const eventium_status status =
-        eventium_chat_stream(client_->raw(), message_c.get(), thread_c.get(),
-                             workspace_c.get(), resume_c.get(), &stream, &error);
+    /*
+     * Through 0.1.2 this sent {"message": "<text>"} with an optional
+     * thread_id, and the gateway answered 422 "message must be an object."
+     * The body is built in the C SDK, so this facade inherits the corrected
+     * shape -- schema_version, thread_id, client_request_id, message as an
+     * object with a UUID id, and mode -- rather than duplicating it.
+     */
+    const eventium_status status = eventium_chat_stream_ex(
+        client_->raw(), message_c.get(), thread_c.get(), mode_c.get(),
+        request_c.get(), message_id_c.get(), workspace_c.get(), context_c.get(),
+        rule_c.get(), resume_c.get(), key_c.get(), &stream, &error);
     if (status != EVENTIUM_OK) {
         eventium_stream_free(stream);
         return make_error(status, error);
@@ -681,20 +708,24 @@ Result<Document> Media::init_upload(std::string_view descriptor_json,
                                                     key.get(), out, error));
 }
 
-Result<Document> Workspaces::select_agent(std::string_view workspace_id,
-                                          std::string_view selection_json) const {
+Result<Document> Workspaces::select_agent(
+    std::string_view workspace_id, std::string_view selection_json,
+    std::optional<std::string_view> idempotency_key) const {
     const CStr workspace(workspace_id);
     const CStr selection(selection_json);
-    return EVENTIUM_CALL(eventium_workspace_select_agent(client_->raw(), workspace.get(),
-                                                         selection.get(), out, error));
+    const CStr key(idempotency_key);
+    return EVENTIUM_CALL(eventium_workspace_select_agent_ex(
+        client_->raw(), workspace.get(), selection.get(), key.get(), out, error));
 }
 
-Result<Document> Workspaces::select_memory(std::string_view workspace_id,
-                                           std::string_view selection_json) const {
+Result<Document> Workspaces::select_memory(
+    std::string_view workspace_id, std::string_view selection_json,
+    std::optional<std::string_view> idempotency_key) const {
     const CStr workspace(workspace_id);
     const CStr selection(selection_json);
-    return EVENTIUM_CALL(eventium_workspace_select_memory(client_->raw(), workspace.get(),
-                                                          selection.get(), out, error));
+    const CStr key(idempotency_key);
+    return EVENTIUM_CALL(eventium_workspace_select_memory_ex(
+        client_->raw(), workspace.get(), selection.get(), key.get(), out, error));
 }
 
 #undef EVENTIUM_CALL
