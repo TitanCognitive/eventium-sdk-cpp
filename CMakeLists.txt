@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(eventium_cpp
-        VERSION 0.1.3
+        VERSION 0.1.4
         DESCRIPTION "Official Eventium C++ SDK"
         HOMEPAGE_URL "https://developer.eventium.ai/sdks/"
         # C as well as CXX: the transport tests reuse the C SDK's mock

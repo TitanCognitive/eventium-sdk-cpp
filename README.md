@@ -46,16 +46,39 @@ target_link_libraries(app PRIVATE eventium::cpp)
 ```
 
 ```bash
-g++ -std=c++17 app.cpp $(pkg-config --cflags --libs eventium-cpp) -o app
+g++ -std=c++17 app.cpp $(pkg-config --cflags --libs --static eventium-cpp) -o app
 ```
 
-Both paths are declared, and the second is the one that matters: `add_subdirectory`
-working says nothing about whether `find_package` does, and that is the direction
-nobody tests until a user reports it. **Neither has been built yet.** There is no CI
-in this repository, and this package needs libcurl and a C++17 compiler that the
-workstation it was written on does not have. So the statement above is a design
-intent, not a test result — which is exactly the distinction the sentence it replaced
-got wrong by claiming CI ran it.
+Both paths have now been BUILT, which the previous version of this section could not
+claim. Measured by Phase 7 against the published v0.1.3 artifact on a host with
+libcurl and a C++17 compiler:
+
+- `find_package(eventiumCpp)` with `eventium::cpp` — **works end to end.**
+- the `pkg-config` line above — **required `--static`, which is why it now carries it.**
+
+That second result is worth stating precisely, because the obvious diagnosis is the
+wrong one. The `.pc` metadata is CORRECT: it declares `Requires.private: libcurl`, and
+`pkg-config --static --libs` does emit `-lcurl`. The mismatch is that this package
+installs **static archives only**, and for a static-only install a non-static `--libs`
+correctly omits a *private* dependency — so the old command failed with undefined
+`curl_global_init`. Nothing was broken; the command was asking the wrong question.
+Configuring with `-DBUILD_SHARED_LIBS=ON` makes the original non-static line work
+verbatim, and produces the expected soname chain (measured on v0.1.3, where it was
+`libeventium-cpp.so -> .so.0 -> .so.0.1.3`).
+
+**The test suite is a separate matter and is NOT runnable from this tarball.** It
+compiles the C SDK's mock gateway and needs that SDK's *internal* headers, which an
+installed C package does not ship. From the tarball, `cmake` warns that no tests were
+registered and names what is then uncovered, and the suite reduces to a single
+deliberately failing test, `cpp_transport_suite_unavailable_without_c_source`.
+
+That sentinel exists because of a measured surprise: with no tests registered, `ctest`
+prints `No tests were found!!!` and **exits zero**, so an empty suite is green to any
+CI that checks an exit code. A failing test is the only arrangement in which "the
+suite could not run" cannot be read as "the suite passed". To run it for real, clone
+the C SDK and configure with
+`-DEVENTIUM_C_SOURCE_DIR=/path/to/eventium-sdk-c`. A successful configure and build of
+this tarball is evidence about the LIBRARY, never about the transport.
 
 ## Why this wraps the C library instead of being native
 
@@ -252,10 +275,13 @@ export breaks their build rather than someone else's install.
 
 ## Status
 
-**Not published to any package index.** No vcpkg port and no Conan recipe
-yet. This builds, installs and passes its suite, but it has not been
-released, and no Eventium surface claims it is available. `0.1.3` is
-pre-release.
+**Released by git tag; not published to any package index.** There is no vcpkg
+port and no Conan recipe, and Conan was never the intended channel -- a search
+there returns `200` with an empty result set for any query, so a `200` from it is
+not evidence either way. For this SDK the **git tag is the distribution channel**:
+`v0.1.4` is fetchable from the repository and that is how a consumer obtains it.
+
+Still pre-`1.0`, so the API may change between patch versions.
 
 ## License
 

@@ -9,6 +9,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 Nothing yet.
 
+## [0.1.4] - 2026-12-11
+
+Requires the C library at **0.1.6**. No library behaviour changed in this release:
+both fixes are to the test suite and the documentation, and both were reported by
+independent certification against the **published v0.1.3 artifact** rather than found
+in the monorepo -- which is the only place they were visible.
+
+### Fixed - the test suite could not be configured outside the monorepo
+
+`tests/CMakeLists.txt` compiled the C SDK's mock gateway through the hard-coded
+relative path `../../c/tests/support/mock_gateway.c` and raised `FATAL_ERROR` when it
+was absent. Inside the monorepo that sibling exists; in the release tarball it does
+not. Since tests default to ON for a top-level build, **the published tarball could
+not even configure.**
+
+The path is now the cache variable `EVENTIUM_C_SOURCE_DIR`, so the suite can be run
+against any C SDK checkout:
+
+```bash
+cmake -S . -B build -DEVENTIUM_C_SOURCE_DIR=/path/to/eventium-sdk-c
+```
+
+When that source is absent the build no longer fails outright. It warns, naming what
+is then uncovered, and registers one deliberately failing test,
+`cpp_transport_suite_unavailable_without_c_source`.
+
+That sentinel is deliberate, and the first attempt at this fix did not have it. With
+no tests registered at all, `ctest` prints `No tests were found!!!` and then **exits
+zero** (measured, cmake 3.28.3) -- so an empty suite is green to anything checking an
+exit code, which is a worse failure than the `FATAL_ERROR` it replaced. A failing test
+is the only arrangement where "the suite could not run" cannot be read as "the suite
+passed".
+
+Verified on both arms: with no C source, configure succeeds and `ctest` exits 8 with
+1 failure of 1; with `EVENTIUM_C_SOURCE_DIR` pointed at a real C checkout, the 4 test
+executables and 8 tests register as before and the sentinel is absent.
+
+### Fixed - the documented `pkg-config` command did not work
+
+The README advertised:
+
+```bash
+g++ -std=c++17 app.cpp $(pkg-config --cflags --libs eventium-cpp) -o app
+```
+
+which fails on the default build with undefined `curl_global_init`. The obvious
+diagnosis -- broken `.pc` metadata -- is wrong. The metadata is correct: it declares
+`Requires.private: libcurl`, and `pkg-config --static --libs` does emit `-lcurl`. The
+mismatch is that this package installs **static archives only**, and for a static-only
+install a non-static `--libs` correctly omits a *private* dependency. The command was
+asking the wrong question.
+
+The README now passes `--static`. Building with `-DBUILD_SHARED_LIBS=ON` makes the
+original line work verbatim.
+
+### Changed - both integration paths are now measured, not declared
+
+The README said of `find_package` and `pkg-config` that "**Neither has been built
+yet**... a design intent, not a test result". Both have now been built against the
+published artifact. `find_package(eventiumCpp)` with `eventium::cpp` works end to end.
+The `pkg-config` path needed `--static`, as above. The Status section also no longer
+claims the SDK is unreleased, which stopped being true at `v0.1.3`.
+
 ## [0.1.3] - 2026-12-11
 
 Requires the C library at **0.1.6**. This SDK has no contract of its own; the
