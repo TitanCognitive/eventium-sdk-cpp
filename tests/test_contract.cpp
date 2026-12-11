@@ -110,9 +110,9 @@ eventium::Document contract_document() {
 EV_TEST(the_embedded_contract_parses_and_is_the_pinned_one) {
     const eventium::Document document = contract_document();
     EV_CHECK(document.valid());
-    // NO LITERAL HERE, deliberately. This line used to read
-    //     EV_CHECK_STR(eventium::contract::version(), "2026-12-09.3");
-    // and it is what made the PUBLISHED v0.1.1 artifact fail its own suite:
+    // NO LITERAL HERE, deliberately. This line used to assert the accessor
+    // against a hard-coded contract version, and that is what made the
+    // PUBLISHED v0.1.1 artifact fail its own suite:
     // cpp has no contract of its own, so the version it reports is whichever
     // one the C library it facades was built with, and C re-pinned to
     // 2026-12-10.1 while this literal stayed behind. A literal naming the
