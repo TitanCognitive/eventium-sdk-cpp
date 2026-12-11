@@ -110,7 +110,20 @@ eventium::Document contract_document() {
 EV_TEST(the_embedded_contract_parses_and_is_the_pinned_one) {
     const eventium::Document document = contract_document();
     EV_CHECK(document.valid());
-    EV_CHECK_STR(eventium::contract::version(), "2026-12-09.3");
+    // NO LITERAL HERE, deliberately. This line used to read
+    //     EV_CHECK_STR(eventium::contract::version(), "2026-12-09.3");
+    // and it is what made the PUBLISHED v0.1.1 artifact fail its own suite:
+    // cpp has no contract of its own, so the version it reports is whichever
+    // one the C library it facades was built with, and C re-pinned to
+    // 2026-12-10.1 while this literal stayed behind. A literal naming the
+    // version of a DEPENDENCY goes stale on someone else's release.
+    //
+    // The check below compares the accessor to the document, which is the
+    // property that actually matters and cannot go stale. This one only
+    // guards that comparison against passing vacuously on two empty strings
+    // -- the same "guard the guard" the collections test does.
+    EV_CHECK(!eventium::contract::version().empty());
+    EV_CHECK(eventium::contract::version().find('.') != std::string_view::npos);
     // 37 since 2026-12-02. cpp has no contract of its own: contract::json()
     // calls eventium_contract_json(), so this reads C's generated embedding and
     // inherits whatever staleness that has.

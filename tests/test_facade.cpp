@@ -217,7 +217,12 @@ EV_TEST(the_client_reports_configuration_without_a_request) {
     EV_CHECK_STR(client.base_url(), "https://api.eventium.ai");
     // Configured, NOT accepted. Only a request establishes the latter.
     EV_CHECK(client.is_authenticated());
-    EV_CHECK_STR(client.contract_version(), "2026-12-09.3");
+    // Compared against the free function, not a literal: these are two code
+    // paths to one source, and a literal here names a DEPENDENCY's version,
+    // which goes stale on someone else's release. The published v0.1.1 failed
+    // its own suite this way.
+    EV_CHECK(!client.contract_version().empty());
+    EV_CHECK_STR(client.contract_version(), std::string(eventium::contract::version()));
 
     eventium::Config anonymous;
     anonymous.base_url("https://api.eventium.ai");

@@ -407,7 +407,12 @@ private:
 
 namespace contract {
 
-/** The pinned contract's `info.version`, e.g. `"2026-12-09.3"`. */
+/** The pinned contract's `info.version`, as the linked C library embeds it.
+ *
+ * Deliberately not exemplified with a version string: cpp has no contract of
+ * its own, so this value tracks the C library it is built against, and an
+ * example here would date on someone else's release. See the C library's
+ * CHANGELOG for which contract a given build embeds. */
 EVENTIUM_CPP_API std::string_view version() noexcept;
 
 /** The pinned OpenAPI document, as JSON text. Borrowed. */
